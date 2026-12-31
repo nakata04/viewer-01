@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<title>-</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<p id="wait">…</p>
+<script type="module">
+const wait = document.getElementById('wait');
+try {
+  const key = Uint8Array.from(atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  if (key.length !== 32) throw 0;
+  const net = globalThis.fetch.bind(globalThis);
+  const sealed = await (await net('data.bin', { cache: 'no-cache' })).arrayBuffer();
+  const lock = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
+  const packed = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.slice(0, 12) }, lock, sealed.slice(12));
+  const raw = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const n = new DataView(raw).getUint32(0, true), text = b => new TextDecoder().decode(b), { at, list } = JSON.parse(text(new Uint8Array(raw, 4, n)));
+  const files = new Map(list.map(([name, from, size]) => [name, new Uint8Array(raw, 4 + n + from, size)]));
+  const answers = JSON.parse(text(files.get('answers.json')));
+
+  // サーバーへの問い合わせに、先に計算しておいた答えを返す
+  globalThis.fetch = async (path, options) => {
+    if (files.has(path)) return new Response(files.get(path));
+    let name = path.replace('/api/', '');
+    if (name === 'run') name += ':' + JSON.parse(options.body).plan.policy;
+    return answers[name] ? new Response(JSON.stringify(answers[name])) : new Response('{"error":"この写しでは使えません"}', { status: 404 });
+  };
+  globalThis.STUDIO_VIEW = { at };
+
+  const page = new DOMParser().parseFromString(text(files.get('index.html')), 'text/html');
+  document.head.append(Object.assign(document.createElement('style'), { textContent: text(files.get('style.css')) }));
+  document.title = page.title;
+  document.body.className = 'viewer';
+  document.body.replaceChildren(...page.body.childNodes);
+
+  // 部品どうしの読み込みを、取り出した物へつなぎ替える
+  const urls = new Map();
+  const url = name => {
+    if (!urls.has(name)) urls.set(name, URL.createObjectURL(new Blob([text(files.get(name)).replace(/from '\.\/([\w.]+)'/g, (_, other) => `from '${url(other)}'`)], { type: 'text/javascript' })));
+    return urls.get(name);
+  };
+  await import(url('app.js'));
+} catch (e) {
+  if (e) console.error(e);
+  (wait.isConnected ? wait : document.body).textContent = '開けません。';
+}
+</script>
+</body>
+</html>
