@@ -29,7 +29,9 @@ try {
   globalThis.fetch = async (path, options) => {
     if (files.has(path)) return new Response(files.get(path));
     let name = path.replace('/api/', '');
-    if (name === 'run') name += ':' + JSON.parse(options.body).plan.policy;
+    const asked = options?.body ? JSON.parse(options.body) : {};
+    if (name === 'run') name += ':' + asked.plan.policy;
+    if (asked.shorter) name += ':short';
     return answers[name] ? new Response(JSON.stringify(answers[name])) : new Response('{"error":"この写しでは使えません"}', { status: 404 });
   };
   globalThis.STUDIO_VIEW = { at };
